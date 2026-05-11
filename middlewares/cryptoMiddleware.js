@@ -40,13 +40,46 @@ const crypto = require('crypto'); // módulo nativo do Node.js
 const fs     = require('fs');
 const path   = require('path');
 
+// ─── GERAÇÃO AUTOMÁTICA DE CHAVES ────────────────────────────────────────────
+//
+//  Se as variáveis de ambiente não estiverem definidas E os arquivos .pem ainda
+//  não existirem (primeiro deploy, por exemplo), geramos o par RSA-2048 agora,
+//  antes de tentar lê-los. Isso evita o crash "ENOENT: no such file or directory"
+//  que ocorreria logo abaixo ao chamar fs.readFileSync().
+//
+function ensureKeysExist() {
+    const keysDir    = path.join(__dirname, '..', 'keys');
+    const privatePath = path.join(keysDir, 'private.pem');
+    const publicPath  = path.join(keysDir, 'public.pem');
+
+    if (!fs.existsSync(privatePath) || !fs.existsSync(publicPath)) {
+        console.log('🔑 Chaves RSA não encontradas — gerando par RSA-2048...');
+
+        if (!fs.existsSync(keysDir)) {
+            fs.mkdirSync(keysDir, { recursive: true });
+        }
+
+        const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
+            modulusLength: 2048,
+            publicKeyEncoding:  { type: 'spki',  format: 'pem' },
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+        });
+
+        fs.writeFileSync(privatePath, privateKey);
+        fs.writeFileSync(publicPath,  publicKey);
+
+        console.log('✅ Chaves RSA geradas e salvas em keys/');
+    }
+}
+
 // Carrega as duas chaves (env var no Vercel, arquivo local)
+// Garante que os arquivos existam antes de tentar lê-los.
 const PUBLIC_KEY = process.env.JWT_PUBLIC_KEY
     ? process.env.JWT_PUBLIC_KEY.replace(/\\n/g, '\n')
-    : fs.readFileSync(path.join(__dirname, '..', 'keys', 'public.pem'), 'utf8');
+    : (() => { ensureKeysExist(); return fs.readFileSync(path.join(__dirname, '..', 'keys', 'public.pem'), 'utf8'); })();
 const PRIVATE_KEY = process.env.JWT_PRIVATE_KEY
     ? process.env.JWT_PRIVATE_KEY.replace(/\\n/g, '\n')
-    : fs.readFileSync(path.join(__dirname, '..', 'keys', 'private.pem'), 'utf8');
+    : (() => { ensureKeysExist(); return fs.readFileSync(path.join(__dirname, '..', 'keys', 'private.pem'), 'utf8'); })();
 
 /**
  * Demonstra cifragem e decifragem RSA em uma única rota
